@@ -65,6 +65,9 @@ def run() -> dict:
         _lock.release()
 
 
+SEARCHED = {"amazon", "workday"}
+
+
 def refresh_company(client, co: dict) -> int:
     ats, token, name = co["ats"], co["token"], co["name"]
     fetch = fetchers.FETCHERS.get(ats)
@@ -73,13 +76,13 @@ def refresh_company(client, co: dict) -> int:
     prefix = f"{ats}:{token}:"
     with db.connect() as c:
         known = {r["uid"][len(prefix):] for r in c.execute("SELECT uid FROM jobs WHERE uid LIKE %s", (prefix + "%",))}
-    postings = fetch(client, token, region=co.get("region"), known_ids=known,
-                     want=lambda title: roles.keep(roles.classify(title)[0]))
+    options = {k: v for k, v in co.items() if k not in ("name", "ats", "token", "domain", "legal_name", "country")}
+    postings = fetch(client, token, known_ids=known, want=lambda title: roles.keep(roles.classify(title)[0]), **options)
     if not postings:
         log.info("%s: no open roles listed", name)
         return 0
     ts, seen, params = db.now(), [], []
-    source = "SmartRecruiters" if ats == "smartrecruiters" else ats.capitalize()
+    source = {"smartrecruiters": "SmartRecruiters", "amazon": "amazon.jobs"}.get(ats, ats.capitalize())
     for p in postings:
         category, level = roles.classify(p["title"])
         if not roles.keep(category):
@@ -103,7 +106,8 @@ def refresh_company(client, co: dict) -> int:
                                  posted_at, first_seen, last_seen, active, visa, visa_reason, role_category, role_level)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s,%s,%s)
                ON CONFLICT (uid) DO UPDATE SET
-                 location=excluded.location, country=excluded.country, url=excluded.url,
+                 location=COALESCE(excluded.location, jobs.location), country=COALESCE(excluded.country, jobs.country),
+                 url=excluded.url,
                  posted_at=COALESCE(excluded.posted_at, jobs.posted_at),
                  last_seen=excluded.last_seen, active=TRUE,
                  skills=CASE WHEN changed THEN NULL ELSE jobs.skills END,
@@ -122,8 +126,13 @@ def refresh_company(client, co: dict) -> int:
             new += bool(row and row["is_new"])
             if not cur.nextset():
                 break
-        # roles that disappeared from the board are closed
-        if seen:
+        # roles that disappeared from the board are closed. Searched sites (Amazon, Workday)
+        # only show what matched this time's searches, so there a role must be missing 3 days.
+        if ats in SEARCHED:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(timespec="seconds")
+            c.execute("UPDATE jobs SET active=FALSE WHERE uid LIKE %s AND active AND last_seen < %s",
+                      (prefix + "%", cutoff))
+        elif seen:
             c.execute("UPDATE jobs SET active=FALSE WHERE uid LIKE %s AND active AND NOT (uid = ANY(%s))",
                       (prefix + "%", seen))
     log.info("%s: %d roles, %d software, %d new", name, len(postings), len(params), new)

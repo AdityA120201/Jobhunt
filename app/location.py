@@ -28,7 +28,10 @@ US_STATES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI 
 US_STATE_RE = re.compile(r",\s*(" + "|".join(US_STATES) + r")\b")
 
 ISO = {"in": "India", "us": "USA", "gb": "UK", "uk": "UK", "ca": "Canada", "de": "Germany",
-       "ie": "Ireland", "nl": "Netherlands", "sg": "Singapore", "au": "Australia", "ae": "UAE"}
+       "ie": "Ireland", "nl": "Netherlands", "sg": "Singapore", "au": "Australia", "ae": "UAE",
+       # ISO-3, as amazon.jobs sends them
+       "ind": "India", "usa": "USA", "gbr": "UK", "can": "Canada", "deu": "Germany", "irl": "Ireland",
+       "nld": "Netherlands", "sgp": "Singapore", "aus": "Australia", "are": "UAE"}
 
 
 def country_of(location: str | None, iso_code: str | None = None) -> str | None:

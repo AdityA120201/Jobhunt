@@ -3,6 +3,9 @@
 #   lever           -> jobs.lever.co/<token>          (add `region: eu` for jobs.eu.lever.co)
 #   ashby           -> jobs.ashbyhq.com/<token>
 #   smartrecruiters -> jobs.smartrecruiters.com/<token>
+#   workday         -> <host>/<site>, e.g. accenture.wd103.myworkdayjobs.com/AccentureCareers
+#                      needs host: and site:; searched by role (search: list) since these list thousands
+#   amazon          -> amazon.jobs (token: amazon); searched by role, countries: ISO-3 codes (optional)
 #
 # domain:     used to find recruiter emails (optional)
 # legal_name: the name the company files visa paperwork under, if different (optional)
@@ -70,3 +73,21 @@ companies:
   - {name: Sarvam AI, ats: ashby, token: sarvam, domain: sarvam.ai}
   - {name: Plane, ats: ashby, token: plane, domain: plane.so}
   - {name: Replit, ats: ashby, token: replit, domain: replit.com}
+
+  # --- large employers, searched by role (see app/fetchers.py) ---
+  - name: Amazon
+    ats: amazon
+    token: amazon
+    domain: amazon.com
+    countries: [IND, USA]        # remove to search worldwide
+    search: [software development engineer, frontend engineer, full stack engineer, solutions architect]
+
+  - name: Accenture
+    ats: workday
+    token: accenture
+    host: accenture.wd103.myworkdayjobs.com
+    site: AccentureCareers
+    domain: accenture.com
+    search: [software engineer, java developer, python developer, full stack developer, frontend developer, technology consultant]
+
+  # Microsoft isn't here: its careers site (apply.careers.microsoft.com) refuses automated requests.

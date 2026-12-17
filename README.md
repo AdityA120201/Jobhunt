@@ -69,8 +69,28 @@ name (`token`), which you can read off its careers page link:
 | jobs.smartrecruiters.com/**Visa**        | smartrecruiters | Visa      |
 
 Tip: on a company's careers page, click any job and look at the address bar.
-If you land on one of the domains above, that's the board. Companies on
-Workday, iCIMS or their own custom sites aren't supported yet.
+If you land on one of the domains above, that's the board.
+
+### Large employers: Amazon and Workday companies
+
+Big employers list thousands of roles, so the app **searches** their sites with role
+keywords rather than reading everything:
+
+- **Amazon** (`ats: amazon`) reads amazon.jobs, Amazon's own careers site. `countries:`
+  takes ISO-3 codes (the starting list uses `[IND, USA]`), and `search:` lists the keywords.
+- **Workday** (`ats: workday`) works for any company whose job links look like
+  `https://accenture.wd103.myworkdayjobs.com/AccentureCareers/job/...`. From that link:
+  `token: accenture`, `host: accenture.wd103.myworkdayjobs.com`, `site: AccentureCareers`.
+  Workday's search lists titles only, so the app opens each new role's page once for
+  its description and location. That's at most 150 per refresh; the rest come in on
+  later refreshes.
+
+Each search reads up to 300 results (Amazon) or 200 (Workday). Since these sites are
+only searched, a role is closed after it hasn't appeared for 3 days, not the moment
+it drops out of the results.
+
+Microsoft isn't supported: its careers site refuses automated requests. iCIMS and
+custom careers sites aren't supported either.
 
 Or let the app find companies for you: see **Find companies automatically** below.
 
@@ -210,7 +230,7 @@ app/search.py       keyword, meaning and hybrid (RRF) search
 app/discovery.py    finds new companies via Google (SerpApi) and Claude
 app/embeddings.py   local or Jina embeddings
 app/llm.py          Claude skill tags and resume match
-app/fetchers.py     Greenhouse, Lever, Ashby and SmartRecruiters readers
+app/fetchers.py     Greenhouse, Lever, Ashby, SmartRecruiters, Workday and amazon.jobs readers
 app/refresh.py      checks every board, updates the database, tags and embeds new jobs
 app/location.py     works out the country from a job's location
 app/visa.py         visa sponsorship labelling

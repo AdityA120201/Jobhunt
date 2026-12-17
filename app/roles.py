@@ -38,7 +38,7 @@ CONSULTING = _r(r"forward[\s-]deployed|solutions? (engineer|architect)|implement
                 r"(technical|technology|software|solutions?|implementation|integration|cloud|it|engineering|"
                 r"digital|application|platform|salesforce|sap|servicenow)\s+consultant|consultant[,\s-]+(software|engineering|technology|it\b)|"
                 r"technology consulting|software consulting")
-SDE = _r(r"software (development )?engineer|\bsde\b|\bswe\b|software developer|\bdeveloper\b|"
+SDE = _r(r"software (dev(elopment)? )?engineer|\bsde\b|\bswe\b|software developer|\bdeveloper\b|"
          r"member of (the )?technical staff|\bmts\b|application (engineer|developer)|product engineer|"
          r"(mobile|ios|android|platform|infrastructure|founding|generalist) engineer|"
          r"^((senior|staff|principal|lead|sr\.?)\s+)*engineer\b|"

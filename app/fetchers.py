@@ -124,7 +124,107 @@ def smartrecruiters(client: httpx.Client, token: str, known_ids: set[str] = froz
             return out
 
 
-FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters}
+# ---------- large employers: searched by role, not read in full ----------
+# Their boards list thousands of roles, so they're searched with role keywords
+# (`search:` in companies.yaml, or these defaults) and capped per search.
+DEFAULT_SEARCH = ["software engineer", "software developer", "backend developer",
+                  "frontend developer", "full stack developer", "technical consultant"]
+
+
+def amazon(client: httpx.Client, token: str, search=None, countries=None, max_per_search: int = 300,
+           want=None, **_) -> list[dict]:
+    """amazon.jobs, Amazon's own careers site. Its search returns descriptions, so one
+    request per 100 roles. countries: ISO-3 codes such as IND or USA (optional)."""
+    out, seen = [], set()
+    for q in search or ["software development engineer", "frontend engineer", "full stack engineer",
+                        "solutions architect"]:
+        for country in countries or [None]:
+            offset = 0
+            while offset < max_per_search:
+                params = {"base_query": q, "offset": offset, "result_limit": 100, "sort": "recent"}
+                if country:
+                    params["country"] = country
+                r = client.get("https://www.amazon.jobs/en/search.json", params=params)
+                r.raise_for_status()
+                data = r.json()
+                for j in data.get("jobs", []):
+                    jid = str(j.get("id_icims") or j.get("id"))
+                    if jid in seen or (want and not want(j.get("title", ""))):
+                        continue
+                    seen.add(jid)
+                    desc = "\n\n".join(filter(None, [strip_html(j.get("description")),
+                                                     "Basic qualifications:\n" + strip_html(j.get("basic_qualifications")) if j.get("basic_qualifications") else None,
+                                                     "Preferred qualifications:\n" + strip_html(j.get("preferred_qualifications")) if j.get("preferred_qualifications") else None]))
+                    try:
+                        posted = datetime.strptime(j.get("posted_date", ""), "%B %d, %Y").replace(tzinfo=timezone.utc).isoformat()
+                    except ValueError:
+                        posted = None
+                    out.append({
+                        "external_id": jid,
+                        "title": j.get("title", ""),
+                        "location": j.get("normalized_location") or j.get("location"),
+                        "url": "https://www.amazon.jobs" + (j.get("job_path") or ""),
+                        "description": desc,
+                        "posted_at": posted,
+                        "iso_country": j.get("country_code"),
+                    })
+                offset += 100
+                if offset >= data.get("hits", 0):
+                    break
+    return out
+
+
+def workday(client: httpx.Client, token: str, host: str = None, site: str = None, search=None,
+            max_per_search: int = 200, max_new_details: int = 150, known_ids: set[str] = frozenset(),
+            want=None, **_) -> list[dict]:
+    """A Workday careers site, e.g. accenture.wd103.myworkdayjobs.com/AccentureCareers
+    (token = accenture, host = accenture.wd103.myworkdayjobs.com, site = AccentureCareers).
+    The search list has titles only, so each new role's page is read once for its
+    description and location; at most max_new_details per refresh, the rest next time."""
+    if not host or not site:
+        raise ValueError("workday companies need host: and site: in companies.yaml")
+    base = f"https://{host}/wday/cxs/{token}/{site}"
+    listed, seen = [], set()
+    for q in search or DEFAULT_SEARCH:
+        offset = 0
+        while offset < max_per_search:
+            r = client.post(f"{base}/jobs", json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
+            r.raise_for_status()
+            data = r.json()
+            posts = data.get("jobPostings", [])
+            for j in posts:
+                path = j.get("externalPath") or ""
+                jid = path.rsplit("/", 1)[-1]
+                if not jid or jid in seen or (want and not want(j.get("title", ""))):
+                    continue
+                seen.add(jid)
+                listed.append((jid, path, j))
+            offset += 20
+            if not posts or offset >= data.get("total", 0):
+                break
+    out, fetched = [], 0
+    for jid, path, j in listed:
+        item = {"external_id": jid, "title": j.get("title", ""), "location": None,
+                "url": f"https://{host}/en-US/{site}{path}", "description": None, "posted_at": None,
+                "iso_country": None}
+        if jid not in known_ids:
+            if fetched >= max_new_details:
+                continue                       # picked up on a later refresh
+            fetched += 1
+            try:
+                info = client.get(base + path).json().get("jobPostingInfo", {})
+                country = (info.get("country") or {}).get("descriptor")
+                item.update(description=strip_html(info.get("jobDescription")),
+                            location=", ".join(filter(None, [info.get("location"), country])),
+                            posted_at=info.get("startDate"))
+            except (httpx.HTTPError, ValueError):
+                continue
+        out.append(item)
+    return out
+
+
+FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters,
+            "amazon": amazon, "workday": workday}
 
 
 def client() -> httpx.Client:
