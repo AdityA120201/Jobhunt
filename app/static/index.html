@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobhunt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+      Jobhunt
+    </div>
+    <nav aria-label="Main" class="tabs">
+      <button type="button" data-tab="feed" aria-current="page">Job feed</button>
+      <button type="button" data-tab="match">Resume match</button>
+      <button type="button" data-tab="apps">My applications <span id="appCount"></span></button>
+      <button type="button" data-tab="recs">Recruiters</button>
+      <button type="button" data-tab="cos">Companies</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="toast" class="toast" role="status" hidden>
+    <span id="toastText"></span>
+    <span class="toast-actions">
+      <button type="button" class="ghost-light" id="toastGo">View applications</button>
+      <button type="button" class="icon-light" id="toastClose" aria-label="Dismiss">✕</button>
+    </span>
+  </div>
+
+  <!-- Job feed -->
+  <section id="view-feed" class="view">
+    <div class="page-head">
+      <div>
+        <h1>New roles</h1>
+        <p class="muted" id="feedMeta">Loading…</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" id="refreshBtn">Refresh now</button>
+        <button type="button" class="btn" data-export="jobs" data-format="csv">Export CSV</button>
+        <button type="button" class="btn" data-export="jobs" data-format="xlsx">Export Excel</button>
+      </div>
+    </div>
+    <div id="setupError" class="notice" hidden></div>
+    <div id="feedErrors" class="notice" hidden></div>
+
+    <form class="panel filters" id="filters" onsubmit="return false">
+      <label class="field grow3">Search
+        <input type="search" id="q" placeholder="Try &ldquo;python data pipelines&rdquo; or &ldquo;someone who builds dashboards for finance&rdquo;">
+      </label>
+      <div class="field mode-field">
+        <span id="modeLabel">Search by</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="modeLabel" id="modes">
+          <button type="button" role="radio" data-mode="hybrid" aria-checked="true" title="Keyword and meaning results merged with Reciprocal Rank Fusion">Smart</button>
+          <button type="button" role="radio" data-mode="keyword" aria-checked="false" title="Postgres full-text search: exact words">Keyword</button>
+          <button type="button" role="radio" data-mode="semantic" aria-checked="false" title="pgvector: similar meaning, even with different words">Meaning</button>
+        </div>
+      </div>
+      <label class="field">Country
+        <select id="country"><option value="">All countries</option></select>
+      </label>
+      <label class="field">Posted
+        <select id="days">
+          <option value="1">Last 24 hours</option>
+          <option value="7" selected>Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="">Any time</option>
+        </select>
+      </label>
+      <label class="visa-toggle grow2">
+        <input type="checkbox" id="visaOnly">
+        <span><strong>Visa sponsorship only</strong><small id="visaHint">Roles likely to sponsor a work visa in their country</small></span>
+      </label>
+    </form>
+
+    <div class="list-head">
+      <p id="jobCount" class="strong"></p>
+      <p class="small muted"><span id="searchExplain">Visa label comes from the job description, then the official sponsor list for that country</span>
+        <button type="button" class="link-inline" id="compareBtn" hidden>Compare search methods</button></p>
+    </div>
+    <ul id="jobs" class="jobs"></ul>
+  </section>
+
+  <!-- Resume match -->
+  <section id="view-match" class="view" hidden>
+    <div class="page-head">
+      <div>
+        <h1>Resume match</h1>
+        <p class="muted" id="matchIntro">Paste your resume to find the open roles closest to your experience</p>
+      </div>
+    </div>
+    <form class="panel match-form" id="matchForm">
+      <label class="field">Your resume
+        <textarea id="resume" rows="10" placeholder="Paste the text of your resume here" required></textarea>
+      </label>
+      <div class="filters">
+        <label class="field">Country
+          <select id="matchCountry"><option value="">All countries</option></select>
+        </label>
+        <label class="field">Posted
+          <select id="matchDays">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="">Any time</option>
+          </select>
+        </label>
+        <label class="visa-toggle grow2">
+          <input type="checkbox" id="matchVisa">
+          <span><strong>Visa sponsorship only</strong><small>Only roles likely to sponsor a work visa</small></span>
+        </label>
+        <button type="submit" class="btn primary" id="matchBtn">Find my matches</button>
+      </div>
+      <p class="small muted">Your resume is sent to the embedding model, and to Claude if you've added a key. It isn't saved.</p>
+    </form>
+    <div id="matchNote" class="notice" hidden></div>
+    <p id="matchCount" class="strong"></p>
+    <ul id="matches" class="jobs"></ul>
+  </section>
+
+  <!-- Applications -->
+  <section id="view-apps" class="view" hidden>
+    <div class="page-head">
+      <div>
+        <h1>My applications</h1>
+        <p class="muted">Roles land here when you press Apply or Save in the feed</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" data-export="applications" data-format="csv">Export CSV</button>
+        <button type="button" class="btn" data-export="applications" data-format="xlsx">Export Excel</button>
+        <button type="button" class="btn primary" id="addAppBtn">Add manually</button>
+      </div>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div class="panel flush">
+      <div class="chips" id="statusChips" role="group" aria-label="Filter by status"></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Company</th><th>Role</th><th>Country</th><th>Work visa</th><th>Status</th><th>Applied on</th><th>Recruiters</th><th>Link</th><th><span class="sr">Remove</span></th></tr></thead>
+          <tbody id="appRows"></tbody>
+        </table>
+      </div>
+      <p id="appsEmpty" class="empty" hidden>Nothing here yet. Press Apply on a role in the feed and it shows up here.</p>
+    </div>
+  </section>
+
+  <!-- Recruiters -->
+  <section id="view-recs" class="view" hidden>
+    <div class="page-head">
+      <div>
+        <h1>Recruiters</h1>
+        <p class="muted">Recruiting contacts at the companies you watch. Check each address before you send.</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn" data-export="recruiters" data-format="csv">Export CSV</button>
+        <button type="button" class="btn" data-export="recruiters" data-format="xlsx">Export Excel</button>
+      </div>
+    </div>
+    <div id="hunterNotice" class="notice" hidden>Add a Hunter.io API key as <code>HUNTER_API_KEY</code> in your <code>.env</code> file and restart to look up recruiters.</div>
+    <div class="panel filters">
+      <label class="field grow2">Company
+        <select id="recCompany"><option value="">All companies</option></select>
+      </label>
+      <label class="field">Outreach
+        <select id="recStatus">
+          <option value="">Any status</option><option>Not contacted</option><option>Emailed</option><option>Replied</option>
+        </select>
+      </label>
+      <button type="button" class="btn primary" id="findBtn" disabled>Find recruiters</button>
+    </div>
+    <p id="recCount" class="strong"></p>
+    <div id="recs" class="rec-grid"></div>
+  </section>
+  <!-- Companies -->
+  <section id="view-cos" class="view" hidden>
+    <div class="page-head">
+      <div>
+        <h1>Companies</h1>
+        <p class="muted">Find more companies hiring for your role. Their open roles join your feed and update every refresh.</p>
+      </div>
+    </div>
+    <div id="discNotice" class="notice" hidden></div>
+    <form class="panel filters" id="discForm">
+      <label class="field grow2">Role
+        <input id="discRole" placeholder="e.g. data engineer" required>
+      </label>
+      <label class="field">Location (optional)
+        <input id="discLoc" placeholder="e.g. Bengaluru, London, Remote">
+      </label>
+      <label class="visa-toggle">
+        <input type="checkbox" id="discSave" checked>
+        <span><strong>Repeat weekly</strong><small>Look for new companies every week</small></span>
+      </label>
+      <button type="submit" class="btn primary" id="discBtn">Find companies</button>
+    </form>
+    <p class="small muted" id="discSources"></p>
+    <div id="discStatus" class="notice info" hidden></div>
+    <div id="discQueries" class="chips-row"></div>
+    <div class="panel flush">
+      <div class="chips" id="coChips" role="group" aria-label="Filter companies by status"></div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Company</th><th>Matching roles</th><th>All roles</th><th>Job board</th><th>Found by</th><th>Status</th></tr></thead>
+          <tbody id="coRows"></tbody>
+        </table>
+      </div>
+      <p id="coEmpty" class="empty" hidden>No companies found yet. Search for a role above.</p>
+    </div>
+    <p class="small muted" id="yamlCos"></p>
+  </section>
+</main>
+
+<dialog id="addDialog">
+  <form method="dialog" id="addForm" class="dialog-form">
+    <h2>Add an application</h2>
+    <label class="field">Company<input name="company" required></label>
+    <label class="field">Role<input name="title" required></label>
+    <label class="field">Application link<input name="url" type="url" placeholder="https://"></label>
+    <div class="two">
+      <label class="field">Country<input name="country" list="countryList" placeholder="e.g. USA"></label>
+      <label class="field">Work visa
+        <select name="visa"><option value="unclear">Unclear</option><option value="likely">Yes</option><option value="no">No</option></select>
+      </label>
+    </div>
+    <div class="two">
+      <label class="field">Status
+        <select name="status"><option>Applied</option><option>Saved</option><option>Interviewing</option><option>Offer</option><option>Rejected</option></select>
+      </label>
+      <label class="field">Applied on<input name="applied_on" type="date"></label>
+    </div>
+    <label class="field">Notes<textarea name="notes" rows="2"></textarea></label>
+    <datalist id="countryList"><option>India</option><option>USA</option><option>UK</option><option>Canada</option><option>Germany</option></datalist>
+    <div class="actions end">
+      <button type="button" class="btn" id="addCancel">Cancel</button>
+      <button type="submit" class="btn primary" value="save">Add application</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="compareDialog" class="wide">
+  <div class="dialog-form">
+    <div class="dialog-head">
+      <h2>Same search, three methods</h2>
+      <button type="button" class="icon-btn" id="compareClose" aria-label="Close">✕</button>
+    </div>
+    <p class="muted small" id="compareQuery"></p>
+    <div class="compare-grid" id="compareGrid"></div>
+  </div>
+</dialog>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

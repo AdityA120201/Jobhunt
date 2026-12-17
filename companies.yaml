@@ -1,0 +1,38 @@
+# Companies to watch. Find the board name in the company's careers page URL:
+#   greenhouse      -> boards.greenhouse.io/<token>  or job-boards.greenhouse.io/<token>
+#   lever           -> jobs.lever.co/<token>          (add `region: eu` for jobs.eu.lever.co)
+#   ashby           -> jobs.ashbyhq.com/<token>
+#   smartrecruiters -> jobs.smartrecruiters.com/<token>
+#
+# domain:     used to find recruiter emails (optional)
+# legal_name: the name the company files visa paperwork under, if different (optional)
+#
+# The entries below are examples. Check each one opens in your browser and
+# replace them with the companies you care about.
+
+companies:
+  - name: Stripe
+    ats: greenhouse
+    token: stripe
+    domain: stripe.com
+    legal_name: Stripe, Inc.
+
+  - name: Airbnb
+    ats: greenhouse
+    token: airbnb
+    domain: airbnb.com
+
+  - name: Palantir
+    ats: lever
+    token: palantir
+    domain: palantir.com
+
+  - name: Notion
+    ats: ashby
+    token: notion
+    domain: notion.so
+
+  - name: Visa
+    ats: smartrecruiters
+    token: Visa
+    domain: visa.com
