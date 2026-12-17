@@ -5,7 +5,13 @@ const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
 const STATUSES = ["Saved", "Applied", "Interviewing", "Offer", "Rejected"];
 const VISA_TEXT = { likely: "Yes", unclear: "Unclear", no: "No" };
 
-const state = { tab: "feed", meta: null, appFilter: "", visaNames: {}, mode: "hybrid" };
+const state = { tab: "feed", meta: null, appFilter: "", visaNames: {}, mode: "hybrid",
+  roles: JSON.parse(localStorage.getItem("roles") || '["backend","frontend","fullstack","sde","consulting"]'),
+  offset: 0, done: false, loading: false, reqId: 0, since: null, refreshSince: null, seenNew: 0 };
+const PAGE = 50;
+const ROLE_NAMES = { backend: "Backend", frontend: "Frontend", fullstack: "Full stack", sde: "Software engineer", consulting: "Consulting" };
+const LEVEL_NAMES = { entry: "SDE 1", mid: "SDE 2", senior: "Senior+", intern: "Intern", unspecified: "" };
+if (localStorage.getItem("level") !== null) document.querySelector("#level").value = localStorage.getItem("level");
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
@@ -74,13 +80,58 @@ async function loadMeta() {
   $("#feedErrors").hidden = !errs.length || m.running;
   $("#feedErrors").innerHTML = errs.length ? `<strong>${errs.length} job board${errs.length > 1 ? "s" : ""} couldn’t be read.</strong> Check the board name in companies.yaml: <br>${errs.map(esc).join("<br>")}` : "";
   $("#hunterNotice").hidden = m.recruiter_search;
-  if (first || (state.wasRunning && !m.running)) loadJobs();
-  state.wasRunning = m.running;
-  setTimeout(loadMeta, m.running ? 3000 : 60000);
+  if (state.refreshSince && (m.running || state.wasRunning)) {
+    const n = m.new_jobs || 0;
+    $("#newBanner").hidden = n === 0;
+    $("#newBannerText").textContent = m.running ? `${n} new role${n === 1 ? "" : "s"} found so far…` :
+      `Refresh finished: ${n} new role${n === 1 ? "" : "s"} added.`;
+    $("#newBannerShow").hidden = m.running;
+  }
+  if (first) loadJobs();
+  else if (state.wasRunning && !m.running) {
+    if (state.offset <= PAGE || !state.refreshSince) loadJobs();   // don't yank the list away mid-scroll
+    if (state.refreshSince && !m.new_jobs) toast("Refresh finished. No new roles since the last check.");
+  }
+  state.wasRunning = m.running || m.discovering;
+  setTimeout(loadMeta, m.running || m.discovering ? 3000 : 60000);
 }
-$("#refreshBtn").onclick = async () => { await api("/api/refresh", { method: "POST" }); toast("Checking job boards. New roles appear as they come in."); setTimeout(loadMeta, 800); };
+$("#refreshBtn").onclick = async () => {
+  const r = await api("/api/refresh", { method: "POST" });
+  state.refreshSince = r.since;
+  $("#refreshBtn").disabled = true;
+  toast("Checking every job board for new roles. You can keep browsing.");
+  setTimeout(loadMeta, 800);
+};
+$("#newBannerShow").onclick = () => {
+  state.since = state.refreshSince; $("#newBanner").hidden = true; loadJobs();
+};
 
 // ---------- feed ----------
+function renderRoleChips() {
+  $("#roleChips").innerHTML = Object.entries(ROLE_NAMES).map(([k, l]) =>
+    `<button type="button" data-role="${k}" aria-pressed="${state.roles.includes(k)}">${l}</button>`).join("");
+}
+$("#roleChips").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = b.dataset.role;
+  state.roles = state.roles.includes(k) ? state.roles.filter((x) => x !== k) : [...state.roles, k];
+  localStorage.setItem("roles", JSON.stringify(state.roles));
+  renderRoleChips(); loadJobs();
+});
+renderRoleChips();
+
+function feedParams() {
+  const p = new URLSearchParams();
+  if ($("#country").value) p.set("country", $("#country").value);
+  if ($("#visaOnly").checked) p.set("visa_only", "true");
+  const q = $("#q").value.trim();
+  if (q) { p.set("q", q); p.set("mode", state.mode); }
+  if ($("#days").value) p.set("days", $("#days").value);
+  if ($("#level").value) p.set("levels", $("#level").value);
+  if (state.roles.length && state.roles.length < Object.keys(ROLE_NAMES).length) p.set("categories", state.roles.join(","));
+  if (state.since) p.set("since", state.since);
+  return p;
+}
 function updateVisaHint() {
   const c = $("#country").value;
   $("#visaHint").textContent = c && state.visaNames[c]
@@ -88,25 +139,42 @@ function updateVisaHint() {
     : "Roles likely to sponsor a work visa in their country";
 }
 
-async function loadJobs() {
+// Loads the first page (reset) or the next page when the list is scrolled to the bottom.
+async function loadJobs(reset = true) {
+  if (reset) { state.offset = 0; state.done = false; state.reqId++; }
+  if (state.done || (state.loading && !reset)) return;
+  const id = state.reqId;
+  state.loading = true;
   updateVisaHint();
-  const p = new URLSearchParams();
-  if ($("#country").value) p.set("country", $("#country").value);
-  if ($("#visaOnly").checked) p.set("visa_only", "true");
+  const p = feedParams(); p.set("offset", state.offset); p.set("limit", PAGE);
   const q = $("#q").value.trim();
-  if (q) { p.set("q", q); p.set("mode", state.mode); }
-  if ($("#days").value) p.set("days", $("#days").value);
+  $("#moreSentinel").textContent = "Loading…";
   let jobs;
-  try { jobs = await api(`/api/jobs?${p}`); } catch (err) { $("#jobCount").textContent = err.message; $("#jobs").innerHTML = ""; return; }
+  try { jobs = await api(`/api/jobs?${p}`); }
+  catch (err) { state.loading = false; $("#jobCount").textContent = err.message; if (reset) $("#jobs").innerHTML = ""; $("#moreSentinel").textContent = ""; return; }
+  if (id !== state.reqId) return;           // filters changed while this page loaded
+  state.loading = false;
+  state.offset += jobs.length;
+  state.done = jobs.length < PAGE;
   const terms = q.toLowerCase().split(/\W+/).filter((w) => w.length > 1);
-  $("#jobCount").textContent = `${jobs.length} role${jobs.length === 1 ? "" : "s"}${q ? ", best match first" : ""}`;
+  const html = jobs.map((j) => jobCard(j, terms)).join("");
+  if (reset) {
+    $("#jobs").innerHTML = html || `<li class="list-empty">${q && state.mode !== "keyword" ? "No close matches. Try other words, or switch to Keyword to match exact terms." :
+      q ? "No role contains those words. Try Meaning to find roles described differently." :
+      state.since ? "No new roles since that refresh match these filters." :
+      "No roles match these filters. Try another level, more roles, a wider date range or another country."}</li>`;
+  } else $("#jobs").insertAdjacentHTML("beforeend", html);
+  $("#jobCount").textContent = `${state.offset}${state.done ? "" : "+"} role${state.offset === 1 ? "" : "s"}${q ? ", best match first" : ", newest first"}`;
+  $("#moreSentinel").textContent = state.done ? (state.offset > PAGE ? "That's everything for these filters." : "") : "";
   $("#searchExplain").textContent = q ? EXPLAIN[state.mode] : "Visa label comes from the job description, then the official sponsor list for that country";
   $("#compareBtn").hidden = !q;
-  $("#jobs").innerHTML = jobs.length ? jobs.map((j) => jobCard(j, terms)).join("") :
-    `<li class="list-empty">${q && state.mode !== "keyword" ? "No close matches. Try other words, or switch to Keyword to match exact terms." :
-      q ? "No role contains those words. Try Meaning to find roles described differently." :
-      "No roles match these filters. Try a wider date range or another country."}</li>`;
+  $("#sinceChip").hidden = !state.since;
+  $("#sinceChip").innerHTML = state.since ? `<span class="query-chip">Only roles added since ${new Date(state.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}<button type="button" id="clearSince" aria-label="Show all roles">✕</button></span>` : "";
+  if (state.since) $("#clearSince").onclick = () => { state.since = null; loadJobs(); };
 }
+new IntersectionObserver((entries) => {
+  if (entries[0].isIntersecting && state.tab === "feed" && !state.done && !state.loading && state.offset > 0) loadJobs(false);
+}, { rootMargin: "600px" }).observe($("#moreSentinel"));
 
 function visaBadge(v, country, reason) {
   const name = state.visaNames[country];
@@ -128,6 +196,11 @@ function skillChips(skills, terms) {
   }).join("")}</div>`;
 }
 
+function roleBadges(j) {
+  const r = ROLE_NAMES[j.role_category], l = LEVEL_NAMES[j.role_level];
+  return r || l ? `<div class="job-tags">${r ? `<span class="badge role">${esc(r)}</span>` : ""}${l ? `<span class="badge lvl">${esc(l)}</span>` : ""}</div>` : "";
+}
+
 function foundBy(j) {
   if (j.keyword_rank != null && j.semantic_rank != null) return "Matched your words and their meaning";
   if (j.keyword_rank != null) return "Matched your words";
@@ -138,12 +211,14 @@ function foundBy(j) {
 function jobCard(j, terms = []) {
   const isNew = Date.now() - new Date(j.first_seen).getTime() < 86400000;
   const applied = j.app_status && j.app_status !== "Saved";
-  let actions = "";
-  if (applied) actions = `<span class="done">${j.app_status === "Applied" ? `Applied ${fmtDate(j.applied_on)}` : esc(j.app_status)}</span>`;
+  // Opening the job page never changes your status; only "Mark applied" does.
+  const open = j.url ? `<a class="btn" href="${esc(safeUrl(j.url))}" target="_blank" rel="noopener">Open job ↗</a>` : "";
+  let actions;
+  if (applied) actions = open + `<span class="done">${j.app_status === "Applied" ? `Applied ${fmtDate(j.applied_on)}` : esc(j.app_status)}</span>`;
   else {
-    actions = j.app_status === "Saved" ? `<span class="muted small">Saved</span>` :
-      `<button type="button" class="btn" data-save="${j.id}">Save</button>`;
-    actions += `<button type="button" class="btn primary" data-apply="${j.id}" data-url="${esc(safeUrl(j.url))}">Apply ↗</button>`;
+    actions = open + (j.app_status === "Saved" ? `<span class="muted small">Saved</span>` :
+      `<button type="button" class="btn" data-save="${j.id}">Save</button>`);
+    actions += `<button type="button" class="btn primary" data-apply="${j.id}">Mark applied</button>`;
   }
   return `<li class="job">
     <div class="mono" aria-hidden="true">${esc(j.company[0])}</div>
@@ -151,6 +226,7 @@ function jobCard(j, terms = []) {
       <div class="job-tags"><span class="job-title">${esc(j.title)}</span>${isNew ? '<span class="badge new">New</span>' : ""}</div>
       <div class="job-meta"><span class="co">${esc(j.company)}</span><span>${esc(j.location || j.country || "")}</span>
         <span>${esc(ago(j.posted_at || j.first_seen))}</span><span>via ${esc(j.source)}</span></div>
+      ${roleBadges(j)}
       ${skillChips(j.skills, terms)}
       ${foundBy(j) ? `<div class="why-found">${esc(foundBy(j))}</div>` : ""}
       <div class="job-tags">${visaBadge(j.visa, j.country, j.visa_reason)}
@@ -164,20 +240,24 @@ async function jobsClick(e) {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.apply) {
-    if (b.dataset.url !== "#") window.open(b.dataset.url, "_blank", "noopener");
     await api(`/api/jobs/${b.dataset.apply}/track`, { method: "POST", body: { status: "Applied" } });
-    toast("Opened the application page and added it to My applications as Applied", true);
-    loadJobs(); refreshAppCount();
+    toast("Marked as applied and added to My applications", true);
+    const box = b.closest(".job-actions");
+    box.querySelectorAll("[data-save], .muted.small").forEach((x) => x.remove());   // Save button / "Saved" label
+    b.replaceWith(Object.assign(document.createElement("span"), { className: "done",
+      textContent: `Applied ${fmtDate(new Date().toISOString().slice(0, 10))}` }));
+    refreshAppCount();
   } else if (b.dataset.save) {
     await api(`/api/jobs/${b.dataset.save}/track`, { method: "POST", body: { status: "Saved" } });
     toast("Saved to My applications", true);
-    loadJobs(); refreshAppCount();
+    b.replaceWith(Object.assign(document.createElement("span"), { className: "muted small", textContent: "Saved" }));
+    refreshAppCount();
   } else if (b.dataset.recs) openRecs(b.dataset.recs);
 }
 $("#jobs").addEventListener("click", jobsClick);
 
 let qTimer;
-$("#q").addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(loadJobs, 400); });
+$("#q").addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(() => loadJobs(), 400); });
 $("#modes").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   state.mode = b.dataset.mode;
@@ -230,7 +310,8 @@ function matchCard(j) {
     .replace('<div class="job-tags">', `${fitText}<div class="job-tags">`);
 }
 $("#matches").addEventListener("click", (e) => jobsClick(e));
-["#country", "#days", "#visaOnly"].forEach((s) => $(s).addEventListener("change", loadJobs));
+["#country", "#days", "#visaOnly"].forEach((s) => $(s).addEventListener("change", () => loadJobs()));
+$("#level").addEventListener("change", () => { localStorage.setItem("level", $("#level").value); loadJobs(); });
 
 // ---------- applications ----------
 async function refreshAppCount() {
@@ -427,6 +508,8 @@ document.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => {
     if ($("#visaOnly").checked) p.set("visa_only", "true");
     if ($("#days").value) p.set("days", $("#days").value);
     if ($("#q").value.trim()) { p.set("q", $("#q").value.trim()); p.set("mode", state.mode); }
+    if ($("#level").value) p.set("levels", $("#level").value);
+    if (state.roles.length < Object.keys(ROLE_NAMES).length) p.set("categories", state.roles.join(","));
   }
   window.location = `/api/export/${b.dataset.export}?${p}`;
 }));

@@ -18,9 +18,16 @@ CANDIDATES = 50     # how many hits each method contributes to the fusion
 RELATIVE = 1.25     # semantic: keep hits within 25% of the best distance
 
 
-def _filters(country=None, visa_only=False, days=None, alias="") -> tuple[str, dict]:
+def _filters(country=None, visa_only=False, days=None, categories=None, levels=None, since=None,
+             alias="") -> tuple[str, dict]:
     p = f"{alias}." if alias else ""
     sql, args = f" AND {p}active", {}
+    if categories:
+        sql += f" AND {p}role_category = ANY(%(categories)s)"; args["categories"] = list(categories)
+    if levels:
+        sql += f" AND {p}role_level = ANY(%(levels)s)"; args["levels"] = list(levels)
+    if since:
+        sql += f" AND {p}first_seen >= %(seen_since)s"; args["seen_since"] = since
     if country:
         sql += f" AND {p}country = %(country)s"; args["country"] = country
     if visa_only:
@@ -94,7 +101,7 @@ def hybrid(q: str, limit: int = 50, **f) -> list[dict]:
     ORDER BY score DESC LIMIT %(limit)s"""
     with db.connect() as c:
         _vector_session(c)
-        return db.rows(c.execute(sql, {**args, "q": q, "vec": vec, "n": CANDIDATES, "k": RRF_K,
+        return db.rows(c.execute(sql, {**args, "q": q, "vec": vec, "n": max(CANDIDATES, limit), "k": RRF_K,
                                        "maxd": embeddings.max_distance(), "limit": limit}))
 
 

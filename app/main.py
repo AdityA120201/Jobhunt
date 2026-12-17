@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import db, discovery, embeddings, export, llm, recruiters, refresh, search, visa  # noqa: E402
+from . import db, discovery, embeddings, export, llm, recruiters, refresh, roles, search, visa  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("jobhunt")
@@ -34,6 +34,7 @@ def startup():
     global setup_error
     try:
         db.init()
+        discovery.seed_default_queries()
         if db.ensure_embedding_column(embeddings.model_name(), embeddings.dim()):
             log.info("Embedding model is %s; jobs will be embedded on the next refresh", embeddings.model_name())
     except Exception as e:
@@ -77,7 +78,8 @@ def meta():
                 "skills_model": llm.SKILLS_MODEL, "match_model": llm.MATCH_MODEL}
     if setup_error:
         return {**refresh.status, "setup_error": setup_error, "countries": [], "active_jobs": 0,
-                "embedded": 0, "recruiter_search": recruiters.enabled(), "visa_names": visa.VISA_NAMES, **features}
+                "embedded": 0, "recruiter_search": recruiters.enabled(), "visa_names": visa.VISA_NAMES,
+                "categories": roles.CATEGORIES, "levels": roles.LEVELS, "discovering": False, **features}
     with db.connect() as c:
         countries = [r["country"] for r in c.execute(
             "SELECT country FROM jobs WHERE active AND country IS NOT NULL GROUP BY country ORDER BY COUNT(*) DESC")]
@@ -85,21 +87,28 @@ def meta():
                               FROM jobs WHERE active""").fetchone()
     nxt = scheduler.get_job("refresh") if scheduler.running else None
     return {**refresh.status, "countries": countries, "active_jobs": counts["total"], "embedded": counts["embedded"],
+            "categories": roles.CATEGORIES, "levels": roles.LEVELS, "discovering": discovery.status["running"],
             "next_run": nxt.next_run_time.isoformat() if nxt and nxt.next_run_time else None,
             "recruiter_search": recruiters.enabled(), "visa_names": visa.VISA_NAMES, **features}
+
+
+def _refresh_and_discover():
+    refresh.run()
+    discovery.run_saved()          # company searches that are due (weekly) also run on Refresh
 
 
 @app.post("/api/refresh")
 def run_refresh():
     require_db()
+    started = db.now()
     if not refresh.status["running"]:
-        threading.Thread(target=refresh.run, daemon=True).start()
-    return {"started": True}
+        threading.Thread(target=_refresh_and_discover, daemon=True).start()
+    return {"started": True, "since": started}
 
 
 # ---------- jobs ----------
 JOB_COLS = """j.id, j.company, j.title, j.location, j.country, j.url, j.source, j.posted_at,
-              j.first_seen, j.visa, j.visa_reason, j.skills,
+              j.first_seen, j.visa, j.visa_reason, j.skills, j.role_category, j.role_level,
               a.id AS app_id, a.status AS app_status, a.applied_on,
               (SELECT COUNT(*) FROM recruiters r WHERE r.company = j.company) AS recruiters"""
 
@@ -123,25 +132,40 @@ def hydrate(hits: list[dict], with_description: bool = False) -> list[dict]:
     return out
 
 
-def query_jobs(country=None, visa_only=False, q=None, days=None, mode="hybrid", limit=500):
-    f = {"country": country, "visa_only": visa_only, "days": days}
+def _split(v: str | None, allowed) -> list[str] | None:
+    items = [x for x in (v or "").split(",") if x in allowed]
+    return items or None
+
+
+def query_jobs(country=None, visa_only=False, q=None, days=None, mode="hybrid", limit=500, offset=0,
+               categories=None, levels=None, since=None):
+    f = {"country": country, "visa_only": visa_only, "days": days,
+         "categories": categories, "levels": levels, "since": since}
     if q and q.strip():
-        return hydrate(search.run(mode, q.strip(), limit=min(limit, 100), **f))
+        # relevance-ranked: fetch up to the end of the requested page, then slice
+        hits = search.run(mode, q.strip(), limit=min(offset + limit, 300), **f)
+        return hydrate(hits[offset:offset + limit])
     fsql, args = search._filters(alias="j", **f)
     sql = f"""SELECT {JOB_COLS} FROM jobs j LEFT JOIN applications a ON a.job_id = j.id
               WHERE TRUE {fsql}
-              ORDER BY COALESCE(j.posted_at, j.first_seen) DESC LIMIT %(limit)s"""
+              ORDER BY COALESCE(j.posted_at, j.first_seen) DESC, j.id DESC
+              LIMIT %(limit)s OFFSET %(offset)s"""
     with db.connect() as c:
-        return db.rows(c.execute(sql, {**args, "limit": limit}))
+        return db.rows(c.execute(sql, {**args, "limit": limit, "offset": offset}))
 
 
 @app.get("/api/jobs")
 def jobs(country: str | None = None, visa_only: bool = False, q: str | None = None, days: int | None = None,
-         mode: str = "hybrid"):
+         mode: str = "hybrid", categories: str | None = None, levels: str | None = None,
+         since: str | None = None, offset: int = 0, limit: int = 50):
+    """One page of the feed. categories/levels are comma-separated (see app/roles.py);
+    since is an ISO time: only roles first seen after it."""
     require_db()
     if mode not in MODES:
         raise HTTPException(400, f"mode must be one of {', '.join(MODES)}")
-    return query_jobs(country, visa_only, q, days, mode)
+    return query_jobs(country, visa_only, q, days, mode, limit=max(1, min(limit, 100)), offset=max(0, offset),
+                      categories=_split(categories, roles.CATEGORIES), levels=_split(levels, roles.LEVELS),
+                      since=since)
 
 
 @app.get("/api/benchmark")
@@ -431,12 +455,14 @@ def discovery_delete_query(query_id: int):
 # ---------- export ----------
 @app.get("/api/export/{kind}")
 def do_export(kind: str, format: str = "csv", country: str | None = None, visa_only: bool = False,
-              q: str | None = None, mode: str = "hybrid", days: int | None = None):
+              q: str | None = None, mode: str = "hybrid", days: int | None = None,
+              categories: str | None = None, levels: str | None = None):
     require_db()
     if kind == "applications":
         items = list_apps()
     elif kind == "jobs":
-        items = query_jobs(country, visa_only, q, days, mode if mode in MODES else "hybrid", limit=100000)
+        items = query_jobs(country, visa_only, q, days, mode if mode in MODES else "hybrid", limit=100000,
+                           categories=_split(categories, roles.CATEGORIES), levels=_split(levels, roles.LEVELS))
     elif kind == "recruiters":
         items = list_recs()
     else:

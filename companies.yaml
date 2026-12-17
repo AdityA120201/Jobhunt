@@ -7,32 +7,66 @@
 # domain:     used to find recruiter emails (optional)
 # legal_name: the name the company files visa paperwork under, if different (optional)
 #
-# The entries below are examples. Check each one opens in your browser and
-# replace them with the companies you care about.
+# This starting list is tech companies whose boards were checked in December 2026 and
+# had open software-development roles (SDE, backend, frontend, full stack, consulting).
+# Add or remove freely. The Companies screen adds more automatically.
 
 companies:
-  - name: Stripe
-    ats: greenhouse
-    token: stripe
-    domain: stripe.com
-    legal_name: Stripe, Inc.
 
-  - name: Airbnb
-    ats: greenhouse
-    token: airbnb
-    domain: airbnb.com
+  # --- greenhouse ---
+  - {name: Stripe, ats: greenhouse, token: stripe, domain: stripe.com}
+  - {name: Airbnb, ats: greenhouse, token: airbnb, domain: airbnb.com}
+  - {name: Databricks, ats: greenhouse, token: databricks, domain: databricks.com}
+  - {name: Affirm, ats: greenhouse, token: affirm, domain: affirm.com}
+  - {name: Okta, ats: greenhouse, token: okta, domain: okta.com}
+  - {name: Anthropic, ats: greenhouse, token: anthropic, domain: anthropic.com}
+  - {name: Zscaler, ats: greenhouse, token: zscaler, domain: zscaler.com}
+  - {name: Elastic, ats: greenhouse, token: elastic, domain: elastic.co}
+  - {name: Cloudflare, ats: greenhouse, token: cloudflare, domain: cloudflare.com}
+  - {name: MongoDB, ats: greenhouse, token: mongodb, domain: mongodb.com}
+  - {name: Coinbase, ats: greenhouse, token: coinbase, domain: coinbase.com}
+  - {name: Brex, ats: greenhouse, token: brex, domain: brex.com}
+  - {name: Robinhood, ats: greenhouse, token: robinhood, domain: robinhood.com}
+  - {name: Toast, ats: greenhouse, token: toast, domain: toasttab.com}
+  - {name: Celonis, ats: greenhouse, token: celonis, domain: celonis.com}
+  - {name: Reddit, ats: greenhouse, token: reddit, domain: reddit.com}
+  - {name: GitLab, ats: greenhouse, token: gitlab, domain: gitlab.com}
+  - {name: Scale AI, ats: greenhouse, token: scaleai, domain: scale.com}
+  - {name: Samsara, ats: greenhouse, token: samsara, domain: samsara.com}
+  - {name: Figma, ats: greenhouse, token: figma, domain: figma.com}
+  - {name: Pinterest, ats: greenhouse, token: pinterest, domain: pinterest.com}
+  - {name: Instacart, ats: greenhouse, token: instacart, domain: instacart.com}
+  - {name: Asana, ats: greenhouse, token: asana, domain: asana.com}
+  - {name: Gusto, ats: greenhouse, token: gusto, domain: gusto.com}
+  - {name: Lyft, ats: greenhouse, token: lyft, domain: lyft.com}
+  - {name: Twilio, ats: greenhouse, token: twilio, domain: twilio.com}
+  - {name: Vercel, ats: greenhouse, token: vercel, domain: vercel.com}
+  - {name: Datadog, ats: greenhouse, token: datadog, domain: datadoghq.com}
+  - {name: Dropbox, ats: greenhouse, token: dropbox, domain: dropbox.com}
+  - {name: Chime, ats: greenhouse, token: chime, domain: chime.com}
+  - {name: Rubrik, ats: greenhouse, token: rubrik, domain: rubrik.com}
+  - {name: HackerRank, ats: greenhouse, token: hackerrank, domain: hackerrank.com}
+  - {name: Druva, ats: greenhouse, token: druva, domain: druva.com}
+  - {name: Razorpay, ats: greenhouse, token: razorpaysoftwareprivatelimited, domain: razorpay.com}
 
-  - name: Palantir
-    ats: lever
-    token: palantir
-    domain: palantir.com
+  # --- lever ---
+  - {name: Palantir, ats: lever, token: palantir, domain: palantir.com}
+  - {name: Paytm, ats: lever, token: paytm, domain: paytm.com}
+  - {name: Meesho, ats: lever, token: meesho, domain: meesho.com}
+  - {name: Hevo Data, ats: lever, token: hevodata, domain: hevodata.com}
+  - {name: Nium, ats: lever, token: nium, domain: nium.com}
+  - {name: Mindtickle, ats: lever, token: mindtickle, domain: mindtickle.com}
 
-  - name: Notion
-    ats: ashby
-    token: notion
-    domain: notion.so
-
-  - name: Visa
-    ats: smartrecruiters
-    token: Visa
-    domain: visa.com
+  # --- ashby ---
+  - {name: OpenAI, ats: ashby, token: openai, domain: openai.com}
+  - {name: Notion, ats: ashby, token: notion, domain: notion.so}
+  - {name: Ramp, ats: ashby, token: ramp, domain: ramp.com}
+  - {name: Sierra, ats: ashby, token: sierra, domain: sierra.ai}
+  - {name: Harvey, ats: ashby, token: harvey, domain: harvey.ai}
+  - {name: Perplexity, ats: ashby, token: perplexity, domain: perplexity.ai}
+  - {name: Cohere, ats: ashby, token: cohere, domain: cohere.com}
+  - {name: ElevenLabs, ats: ashby, token: elevenlabs, domain: elevenlabs.io}
+  - {name: Supabase, ats: ashby, token: supabase, domain: supabase.com}
+  - {name: Sarvam AI, ats: ashby, token: sarvam, domain: sarvam.ai}
+  - {name: Plane, ats: ashby, token: plane, domain: plane.so}
+  - {name: Replit, ats: ashby, token: replit, domain: replit.com}

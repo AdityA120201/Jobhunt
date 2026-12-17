@@ -90,7 +90,7 @@ def ashby(client: httpx.Client, token: str, **_) -> list[dict]:
     return out
 
 
-def smartrecruiters(client: httpx.Client, token: str, known_ids: set[str] = frozenset(), **_) -> list[dict]:
+def smartrecruiters(client: httpx.Client, token: str, known_ids: set[str] = frozenset(), want=None, **_) -> list[dict]:
     base = f"https://api.smartrecruiters.com/v1/companies/{token}/postings"
     out, offset = [], 0
     while True:
@@ -100,6 +100,8 @@ def smartrecruiters(client: httpx.Client, token: str, known_ids: set[str] = froz
         for j in data.get("content", []):
             loc = j.get("location") or {}
             desc = ""
+            if want and not want(j.get("name", "")):
+                continue                     # a role we don't keep: skip its detail call
             if j["id"] not in known_ids:     # details only for new postings, to stay polite
                 try:
                     d = client.get(f"{base}/{j['id']}").json()

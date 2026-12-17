@@ -364,6 +364,22 @@ def run(role: str, location: str | None = None, auto_add: bool = True) -> dict:
     return status
 
 
+DEFAULT_QUERIES = ["software engineer", "backend engineer", "frontend engineer",
+                   "full stack developer", "technical consultant"]
+
+
+def seed_default_queries():
+    """First start only: save weekly searches for the default software roles.
+    They run once SERPAPI_API_KEY or ANTHROPIC_API_KEY is set. Deleting them sticks."""
+    with db.connect() as c:
+        if db.get_setting(c, "default_queries_seeded"):
+            return
+        for role in DEFAULT_QUERIES:
+            c.execute("""INSERT INTO discovery_queries (role, location, created_at) VALUES (%s, '', %s)
+                         ON CONFLICT DO NOTHING""", (role, db.now()))
+        db.set_setting(c, "default_queries_seeded", "1")
+
+
 def run_saved():
     """Scheduler: re-run saved searches that haven't run in DISCOVERY_DAYS days."""
     if not (serpapi_enabled() or llm.enabled()):

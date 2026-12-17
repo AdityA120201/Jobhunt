@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import anthropic
 import yaml
 
-from . import db, embeddings, fetchers, llm, location, visa
+from . import db, embeddings, fetchers, llm, location, roles, visa
 
 log = logging.getLogger("jobhunt")
 status = {"running": False, "stage": "", "last_run": None, "new_jobs": 0, "errors": [], "companies": 0}
@@ -48,6 +48,7 @@ def run() -> dict:
         companies = load_companies()
         status["companies"] = len(companies)
         visa.load_sponsor_lists()
+        classify_existing()
         with fetchers.client() as client:
             for co in companies:
                 status["stage"] = f"Checking {co.get('name')}"
@@ -72,33 +73,42 @@ def refresh_company(client, co: dict) -> int:
     prefix = f"{ats}:{token}:"
     with db.connect() as c:
         known = {r["uid"][len(prefix):] for r in c.execute("SELECT uid FROM jobs WHERE uid LIKE %s", (prefix + "%",))}
-    postings = fetch(client, token, region=co.get("region"), known_ids=known)
+    postings = fetch(client, token, region=co.get("region"), known_ids=known,
+                     want=lambda title: roles.keep(roles.classify(title)[0]))
+    if not postings:
+        log.info("%s: no open roles listed", name)
+        return 0
     ts, seen, params = db.now(), [], []
     source = "SmartRecruiters" if ats == "smartrecruiters" else ats.capitalize()
     for p in postings:
+        category, level = roles.classify(p["title"])
+        if not roles.keep(category):
+            continue                       # not a software role; any stored copy is closed below
         uid = prefix + str(p["external_id"])
         seen.append(uid)
         country = location.country_of(p["location"], p.get("iso_country")) or co.get("country")
         v, reason = visa.classify(p["description"], country, name, co.get("legal_name"))
         params.append((uid, name, p["title"], p["location"], country, p["url"], p["description"], source,
-                       p["posted_at"], ts, ts, v, reason, ts))
+                       p["posted_at"], ts, ts, v, reason, category, level, ts))
     if not params:
-        log.info("%s: no open roles listed", name)
+        with db.connect() as c:
+            c.execute("UPDATE jobs SET active=FALSE WHERE uid LIKE %s AND active", (prefix + "%",))
+        log.info("%s: %d roles, none in software development", name, len(postings))
         return 0
     with db.connect() as c:
         cur = c.cursor()
         # A changed title or description clears skills and embedding so they are rebuilt.
         cur.executemany(
             """INSERT INTO jobs (uid, company, title, location, country, url, description, source,
-                                 posted_at, first_seen, last_seen, active, visa, visa_reason)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s)
+                                 posted_at, first_seen, last_seen, active, visa, visa_reason, role_category, role_level)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,%s,%s,%s,%s)
                ON CONFLICT (uid) DO UPDATE SET
                  location=excluded.location, country=excluded.country, url=excluded.url,
                  posted_at=COALESCE(excluded.posted_at, jobs.posted_at),
                  last_seen=excluded.last_seen, active=TRUE,
                  skills=CASE WHEN changed THEN NULL ELSE jobs.skills END,
                  embedding=CASE WHEN changed THEN NULL ELSE jobs.embedding END,
-                 title=excluded.title,
+                 title=excluded.title, role_category=excluded.role_category, role_level=excluded.role_level,
                  description=COALESCE(excluded.description, jobs.description),
                  visa=CASE WHEN excluded.description IS NULL THEN jobs.visa ELSE excluded.visa END,
                  visa_reason=CASE WHEN excluded.description IS NULL THEN jobs.visa_reason ELSE excluded.visa_reason END
@@ -116,8 +126,21 @@ def refresh_company(client, co: dict) -> int:
         if seen:
             c.execute("UPDATE jobs SET active=FALSE WHERE uid LIKE %s AND active AND NOT (uid = ANY(%s))",
                       (prefix + "%", seen))
-    log.info("%s: %d roles, %d new", name, len(postings), new)
+    log.info("%s: %d roles, %d software, %d new", name, len(postings), len(params), new)
     return new
+
+
+def classify_existing():
+    """Label stored jobs that predate role classification, and close non-software ones."""
+    with db.connect() as c:
+        todo = db.rows(c.execute("SELECT id, title FROM jobs WHERE role_category IS NULL"))
+        if todo:
+            c.cursor().executemany("UPDATE jobs SET role_category=%s, role_level=%s WHERE id=%s",
+                                   [(*roles.classify(j["title"]), j["id"]) for j in todo])
+        if not roles.keep("other"):
+            n = c.execute("UPDATE jobs SET active=FALSE WHERE active AND role_category='other'").rowcount
+            if n:
+                log.info("Closed %d stored roles outside software development", n)
 
 
 # ---------- enrichment ----------

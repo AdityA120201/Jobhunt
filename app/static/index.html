@@ -38,7 +38,7 @@
   <section id="view-feed" class="view">
     <div class="page-head">
       <div>
-        <h1>New roles</h1>
+        <h1>Software roles</h1>
         <p class="muted" id="feedMeta">Loading…</p>
       </div>
       <div class="actions">
@@ -48,6 +48,10 @@
       </div>
     </div>
     <div id="setupError" class="notice" hidden></div>
+    <div id="newBanner" class="new-banner" role="status" hidden>
+      <span id="newBannerText"></span>
+      <button type="button" class="btn small primary" id="newBannerShow">Show new roles</button>
+    </div>
     <div id="feedErrors" class="notice" hidden></div>
 
     <form class="panel filters" id="filters" onsubmit="return false">
@@ -68,11 +72,25 @@
       <label class="field">Posted
         <select id="days">
           <option value="1">Last 24 hours</option>
-          <option value="7" selected>Last 7 days</option>
-          <option value="30">Last 30 days</option>
+          <option value="7">Last 7 days</option>
+          <option value="30" selected>Last 30 days</option>
           <option value="">Any time</option>
         </select>
       </label>
+      <label class="field">Level
+        <select id="level">
+          <option value="entry,mid,unspecified" selected>SDE 1–2 (and level not stated)</option>
+          <option value="entry">SDE 1 / new grad</option>
+          <option value="mid">SDE 2</option>
+          <option value="senior">Senior and above</option>
+          <option value="intern">Internships</option>
+          <option value="">Any level</option>
+        </select>
+      </label>
+      <div class="field role-field">
+        <span id="roleLabel">Roles</span>
+        <div class="role-chips" role="group" aria-labelledby="roleLabel" id="roleChips"></div>
+      </div>
       <label class="visa-toggle grow2">
         <input type="checkbox" id="visaOnly">
         <span><strong>Visa sponsorship only</strong><small id="visaHint">Roles likely to sponsor a work visa in their country</small></span>
@@ -84,7 +102,9 @@
       <p class="small muted"><span id="searchExplain">Visa label comes from the job description, then the official sponsor list for that country</span>
         <button type="button" class="link-inline" id="compareBtn" hidden>Compare search methods</button></p>
     </div>
+    <div id="sinceChip" class="chips-row" hidden></div>
     <ul id="jobs" class="jobs"></ul>
+    <div id="moreSentinel" class="more" aria-live="polite"></div>
   </section>
 
   <!-- Resume match -->
@@ -128,7 +148,7 @@
     <div class="page-head">
       <div>
         <h1>My applications</h1>
-        <p class="muted">Roles land here when you press Apply or Save in the feed</p>
+        <p class="muted">Roles land here when you press Mark applied or Save in the feed</p>
       </div>
       <div class="actions">
         <button type="button" class="btn" data-export="applications" data-format="csv">Export CSV</button>
@@ -145,7 +165,7 @@
           <tbody id="appRows"></tbody>
         </table>
       </div>
-      <p id="appsEmpty" class="empty" hidden>Nothing here yet. Press Apply on a role in the feed and it shows up here.</p>
+      <p id="appsEmpty" class="empty" hidden>Nothing here yet. Press Mark applied or Save on a role in the feed and it shows up here.</p>
     </div>
   </section>
 

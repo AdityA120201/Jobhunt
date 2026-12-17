@@ -31,7 +31,32 @@ It checks every job board right away and again every 6 hours while it's running.
 The first check also downloads a small embedding model (about 130 MB) and embeds
 every job, which takes a few minutes. After that only new jobs are processed.
 
+## Software roles only
+
+The app focuses on software development. As each job board is read, the job title is
+sorted into **Backend**, **Frontend**, **Full stack**, **Software engineer** (general
+SDE) or **Consulting** (technical consultant, forward deployed engineer, solutions
+engineer/architect), and given a level: **SDE 1 / new grad**, **SDE 2**, **Senior+**,
+**Intern** or not stated. Other roles (sales, data science, design, management...)
+aren't stored. Set `ROLE_FILTER=all` in `.env` to keep everything.
+
+In the feed, the role chips and the Level menu narrow the list. They're remembered
+between visits, and the default is SDE 1–2 plus roles with no level in the title,
+which is most of them. The rules live in `app/roles.py`.
+
+## Getting new jobs
+
+Press **Refresh now** at any time; it also runs by itself every 6 hours. It reads
+every watched company's board, adds new roles, closes roles that were taken down,
+and runs any weekly company searches that are due. While it runs, a banner counts
+the new roles found. When it's done, **Show new roles** filters the feed to just those.
+The feed loads more roles as you scroll.
+
 ## Choose your companies
+
+`companies.yaml` starts with about 50 tech companies whose boards had open software
+roles in December 2026 (Stripe, Databricks, OpenAI, Anthropic, Okta, MongoDB, Zscaler,
+Palantir, Razorpay, Paytm, Meesho, Sarvam AI and more).
 
 Edit `companies.yaml`. Each company needs its job board system (`ats`) and board
 name (`token`), which you can read off its careers page link:
@@ -87,6 +112,10 @@ roles matching your search join the watch list automatically, up to
 `DISCOVERY_MAX_WATCHED` (25). The rest appear as **Suggested**, and you can switch any
 company between Watching, Suggested and Ignored. From then on their roles arrive with
 every refresh, for free.
+
+Five weekly searches are set up on first start: software engineer, backend engineer,
+frontend engineer, full stack developer and technical consultant. They begin running
+once a SerpApi or Claude key is added. Remove any of them on the Companies screen.
 
 Leave **Repeat weekly** ticked and the search re-runs every 7 days (`DISCOVERY_DAYS`)
 to pick up new companies. Roles closed for over 30 days are deleted automatically,
@@ -167,6 +196,7 @@ their side. Every screen has CSV and Excel export buttons.
 | `DISCOVERY_MAX_WATCHED` | 25             | Most discovered companies watched at once        |
 | `DISCOVERY_DAYS`    | 7                  | How often saved company searches re-run          |
 | `DISCOVERY_MODEL`   | claude-opus-5-5    | Model for company suggestions                    |
+| `ROLE_FILTER`       | software           | `software` keeps only software roles; `all` keeps every role |
 | `REFRESH_HOURS`     | 6                  | How often job boards are checked                 |
 | `HUNTER_API_KEY`    | (empty)            | Turns on recruiter lookup                        |
 
@@ -175,6 +205,7 @@ their side. Every screen has CSV and Excel export buttons.
 ```
 app/main.py         web server, API and schedule
 app/db.py           Postgres schema (tsvector, pgvector) and connections
+app/roles.py        sorts job titles into role and level
 app/search.py       keyword, meaning and hybrid (RRF) search
 app/discovery.py    finds new companies via Google (SerpApi) and Claude
 app/embeddings.py   local or Jina embeddings

@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS discovery_queries (
     UNIQUE (role, location)
 );
 CREATE INDEX IF NOT EXISTS jobs_search_vector_idx ON jobs USING GIN (search_vector);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS role_category TEXT;   -- see app/roles.py
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS role_level TEXT;
+CREATE INDEX IF NOT EXISTS jobs_role_idx ON jobs (role_category, role_level);
+CREATE INDEX IF NOT EXISTS jobs_first_seen_idx ON jobs (first_seen);
 CREATE INDEX IF NOT EXISTS jobs_country_idx ON jobs (country);
 CREATE INDEX IF NOT EXISTS jobs_company_idx ON jobs (company);
 """
