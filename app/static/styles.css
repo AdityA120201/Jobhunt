@@ -181,3 +181,11 @@ dialog.wide { width: min(1100px, 96vw); }
 .login-error { padding: 12px 16px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: 14px; margin: 0; }
 .login-info { padding: 12px 16px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-ink); font-size: 14px; margin: 0; }
 .user-menu { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 14px; color: var(--muted); }
+
+/* close (✕) button on warnings */
+.notice { position: relative; padding-right: 48px; }
+.notice-close { position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 15px; line-height: 1; cursor: pointer; opacity: .75; }
+.notice-close:hover, .notice-close:focus-visible { opacity: 1; background: rgba(0,0,0,.08); }
+.new-banner .notice-close { position: static; color: #fff; }
+.new-banner .notice-close:hover, .new-banner .notice-close:focus-visible { background: rgba(255,255,255,.18); }
+.new-banner #newBannerShow { margin-left: auto; }

@@ -548,3 +548,34 @@ document.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => {
 loadMeta(); loadCompanies(); refreshAppCount();
 
 api("/api/me").then((m) => { if (m.username) $("#whoami").textContent = `Signed in as ${m.username}`; }).catch(() => {});
+
+// ---------- close (✕) button on every warning ----------
+// Warnings are re-filled on each status check, so a closed one is remembered by its text:
+// it stays hidden until it says something different.
+const DISMISSED_KEY = "dismissedNotices";
+const dismissed = JSON.parse(localStorage.getItem(DISMISSED_KEY) || "{}");
+function noticeText(el) {
+  return [...el.childNodes].filter((n) => !(n.classList && n.classList.contains("notice-close")))
+    .map((n) => n.textContent).join("").trim();
+}
+function tendNotice(el) {
+  if (!el.querySelector(":scope > .notice-close")) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "notice-close"; b.textContent = "✕";
+    b.setAttribute("aria-label", "Dismiss this message");
+    b.onclick = () => {
+      dismissed[el.id] = noticeText(el);
+      localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed));
+      el.hidden = true;
+    };
+    el.append(b);
+  }
+  if (!el.hidden && el.id in dismissed) {
+    if (dismissed[el.id] === noticeText(el)) el.hidden = true;
+    else { delete dismissed[el.id]; localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed)); }
+  }
+}
+document.querySelectorAll(".notice[id], .new-banner[id]").forEach((el) => {
+  tendNotice(el);
+  new MutationObserver(() => tendNotice(el)).observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+});

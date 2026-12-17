@@ -174,55 +174,6 @@ def amazon(client: httpx.Client, token: str, search=None, countries=None, max_pe
     return out
 
 
-def workday(client: httpx.Client, token: str, host: str = None, site: str = None, search=None,
-            max_per_search: int = 200, max_new_details: int = 150, known_ids: set[str] = frozenset(),
-            want=None, **_) -> list[dict]:
-    """A Workday careers site, e.g. accenture.wd103.myworkdayjobs.com/AccentureCareers
-    (token = accenture, host = accenture.wd103.myworkdayjobs.com, site = AccentureCareers).
-    The search list has titles only, so each new role's page is read once for its
-    description and location; at most max_new_details per refresh, the rest next time."""
-    if not host or not site:
-        raise ValueError("workday companies need host: and site: in companies.yaml")
-    base = f"https://{host}/wday/cxs/{token}/{site}"
-    listed, seen = [], set()
-    for q in search or DEFAULT_SEARCH:
-        offset = 0
-        while offset < max_per_search:
-            r = client.post(f"{base}/jobs", json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
-            r.raise_for_status()
-            data = r.json()
-            posts = data.get("jobPostings", [])
-            for j in posts:
-                path = j.get("externalPath") or ""
-                jid = path.rsplit("/", 1)[-1]
-                if not jid or jid in seen or (want and not want(j.get("title", ""))):
-                    continue
-                seen.add(jid)
-                listed.append((jid, path, j))
-            offset += 20
-            if not posts or offset >= data.get("total", 0):
-                break
-    out, fetched = [], 0
-    for jid, path, j in listed:
-        item = {"external_id": jid, "title": j.get("title", ""), "location": None,
-                "url": f"https://{host}/en-US/{site}{path}", "description": None, "posted_at": None,
-                "iso_country": None}
-        if jid not in known_ids:
-            if fetched >= max_new_details:
-                continue                       # picked up on a later refresh
-            fetched += 1
-            try:
-                info = client.get(base + path).json().get("jobPostingInfo", {})
-                country = (info.get("country") or {}).get("descriptor")
-                item.update(description=strip_html(info.get("jobDescription")),
-                            location=", ".join(filter(None, [info.get("location"), country])),
-                            posted_at=info.get("startDate"))
-            except (httpx.HTTPError, ValueError):
-                continue
-        out.append(item)
-    return out
-
-
 class Skip(Exception):
     """Raised by a fetcher that has nothing to do this time (not an error)."""
 
@@ -254,7 +205,7 @@ def apollo(client: httpx.Client, token: str, domain: str = None, countries=None,
 
 
 FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters,
-            "amazon": amazon, "workday": workday, "apollo": apollo}
+            "amazon": amazon, "apollo": apollo}
 
 
 def client() -> httpx.Client:

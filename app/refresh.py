@@ -65,7 +65,7 @@ def run() -> dict:
         _lock.release()
 
 
-SEARCHED = {"amazon", "workday", "apollo"}
+SEARCHED = {"amazon", "apollo"}
 
 
 def refresh_company(client, co: dict) -> int:
@@ -131,7 +131,7 @@ def refresh_company(client, co: dict) -> int:
             new += bool(row and row["is_new"])
             if not cur.nextset():
                 break
-        # roles that disappeared from the board are closed. Searched sites (Amazon, Workday)
+        # roles that disappeared from the board are closed. Searched sites (Amazon, Apollo)
         # only show what matched this time's searches, so there a role must be missing 3 days.
         if ats in SEARCHED:
             cutoff = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat(timespec="seconds")
