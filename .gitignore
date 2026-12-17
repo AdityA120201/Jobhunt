@@ -2,3 +2,5 @@
 .env
 data/models/
 __pycache__/
+.neon
+node_modules/

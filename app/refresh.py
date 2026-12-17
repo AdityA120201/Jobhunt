@@ -65,7 +65,7 @@ def run() -> dict:
         _lock.release()
 
 
-SEARCHED = {"amazon", "workday"}
+SEARCHED = {"amazon", "workday", "apollo"}
 
 
 def refresh_company(client, co: dict) -> int:
@@ -76,13 +76,18 @@ def refresh_company(client, co: dict) -> int:
     prefix = f"{ats}:{token}:"
     with db.connect() as c:
         known = {r["uid"][len(prefix):] for r in c.execute("SELECT uid FROM jobs WHERE uid LIKE %s", (prefix + "%",))}
-    options = {k: v for k, v in co.items() if k not in ("name", "ats", "token", "domain", "legal_name", "country")}
-    postings = fetch(client, token, known_ids=known, want=lambda title: roles.keep(roles.classify(title)[0]), **options)
+    options = {k: v for k, v in co.items() if k not in ("name", "ats", "token", "legal_name", "country")}
+    try:
+        postings = fetch(client, token, known_ids=known, want=lambda title: roles.keep(roles.classify(title)[0]),
+                         **options)
+    except fetchers.Skip as e:             # e.g. Apollo companies read less often to save credits
+        log.info("%s: skipped (%s)", name, e)
+        return 0
     if not postings:
         log.info("%s: no open roles listed", name)
         return 0
     ts, seen, params = db.now(), [], []
-    source = {"smartrecruiters": "SmartRecruiters", "amazon": "amazon.jobs"}.get(ats, ats.capitalize())
+    source = {"smartrecruiters": "SmartRecruiters", "amazon": "amazon.jobs", "apollo": "Apollo"}.get(ats, ats.capitalize())
     for p in postings:
         category, level = roles.classify(p["title"])
         if not roles.keep(category):

@@ -105,6 +105,10 @@ CREATE INDEX IF NOT EXISTS jobs_role_idx ON jobs (role_category, role_level);
 CREATE INDEX IF NOT EXISTS jobs_first_seen_idx ON jobs (first_seen);
 CREATE INDEX IF NOT EXISTS jobs_country_idx ON jobs (country);
 CREATE INDEX IF NOT EXISTS jobs_company_idx ON jobs (company);
+-- recruiters found through Apollo start without an email (see app/apollo.py)
+ALTER TABLE recruiters ADD COLUMN IF NOT EXISTS apollo_id TEXT;
+ALTER TABLE recruiters ADD COLUMN IF NOT EXISTS has_email BOOLEAN;
+CREATE UNIQUE INDEX IF NOT EXISTS recruiters_apollo_idx ON recruiters (apollo_id);
 """
 
 

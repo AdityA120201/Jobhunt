@@ -22,6 +22,10 @@
       <button type="button" data-tab="recs">Recruiters</button>
       <button type="button" data-tab="cos">Companies</button>
     </nav>
+    <form class="user-menu" method="post" action="/logout">
+      <span id="whoami"></span>
+      <button type="submit" class="btn">Sign out</button>
+    </form>
   </div>
 </header>
 
@@ -181,10 +185,13 @@
         <button type="button" class="btn" data-export="recruiters" data-format="xlsx">Export Excel</button>
       </div>
     </div>
-    <div id="hunterNotice" class="notice" hidden>Add a Hunter.io API key as <code>HUNTER_API_KEY</code> in your <code>.env</code> file and restart to look up recruiters.</div>
+    <div id="hunterNotice" class="notice" hidden>Add an Apollo.io key as <code>APOLLO_API_KEY</code> (or a Hunter.io key as <code>HUNTER_API_KEY</code>) to your <code>.env</code> file and restart to look up recruiters.</div>
     <div class="panel filters">
       <label class="field grow2">Company
         <select id="recCompany"><option value="">All companies</option></select>
+      </label>
+      <label class="field" id="recLocField" hidden>Recruiters based in
+        <input id="recLocation" type="text" placeholder="Any location, or e.g. India">
       </label>
       <label class="field">Outreach
         <select id="recStatus">

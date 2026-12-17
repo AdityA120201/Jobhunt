@@ -90,4 +90,10 @@ companies:
     domain: accenture.com
     search: [software engineer, java developer, python developer, full stack developer, frontend developer, technology consultant]
 
-  # Microsoft isn't here: its careers site (apply.careers.microsoft.com) refuses automated requests.
+  # Microsoft's careers site refuses automated requests, so its jobs come from Apollo.io
+  # instead. Skipped until APOLLO_API_KEY is set; read once a day (each page costs a credit).
+  - name: Microsoft
+    ats: apollo
+    token: microsoft
+    domain: microsoft.com
+    countries: [IND, USA]        # remove to keep every country

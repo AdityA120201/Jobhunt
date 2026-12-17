@@ -23,10 +23,13 @@ Any Postgres with pgvector works. The app creates its tables and enables the ext
 
 You need Python 3.10 or newer.
 
+First choose a login: in `.env`, set `APP_USERNAME` and `APP_PASSWORD`. Every page and
+API call needs it; until both are set, the sign-in page tells you to add them.
+
 **Windows:** double-click `run.bat`
 **Mac / Linux:** run `./run.sh` in a terminal
 
-The first run installs what it needs, then opens at http://localhost:8000.
+The first run installs what it needs, then opens at http://localhost:8010.
 It checks every job board right away and again every 6 hours while it's running.
 The first check also downloads a small embedding model (about 130 MB) and embeds
 every job, which takes a few minutes. After that only new jobs are processed.
@@ -89,8 +92,15 @@ Each search reads up to 300 results (Amazon) or 200 (Workday). Since these sites
 only searched, a role is closed after it hasn't appeared for 3 days, not the moment
 it drops out of the results.
 
-Microsoft isn't supported: its careers site refuses automated requests. iCIMS and
-custom careers sites aren't supported either.
+- **Apollo** (`ats: apollo`) takes the job postings Apollo.io has collected for a
+  company, by its `domain:`. That's how **Microsoft** is covered: its own careers site
+  refuses automated requests. Needs `APOLLO_API_KEY` (see **Recruiters** below); without
+  one these companies are skipped. Apollo's postings have a title, location, date and a
+  link (usually LinkedIn) but no description, so skills and meaning search work from the
+  title only and the visa label stays "Unclear". Each page of results costs an Apollo
+  credit, so the list is re-read once every `APOLLO_JOBS_HOURS` (24), not every refresh.
+
+iCIMS and custom careers sites aren't supported.
 
 Or let the app find companies for you: see **Find companies automatically** below.
 
@@ -165,7 +175,7 @@ account. To use the article's model instead, add a free `JINA_API_KEY` from
 [jina.ai](https://jina.ai). The next refresh re-embeds every job.
 
 If you switch models, re-check the distance cutoff: open
-`http://localhost:8000/api/debug/distances?q=your+query` for a few queries that should
+`http://localhost:8010/api/debug/distances?q=your+query` for a few queries that should
 and shouldn't match, and set `MAX_DISTANCE` between the two groups.
 
 ## Claude (optional)
@@ -183,17 +193,34 @@ Add `ANTHROPIC_API_KEY` to `.env` and two things switch on:
 
 ## Recruiters
 
-Recruiter lookup uses [Hunter.io](https://hunter.io). Create a free account,
-copy your API key, then:
+Recruiter lookup uses [Apollo.io](https://www.apollo.io) or [Hunter.io](https://hunter.io).
+Set `APOLLO_API_KEY` or `HUNTER_API_KEY` in `.env` and restart. If both are set, Apollo is used.
 
-1. Copy `.env.example` to `.env`
-2. Set `HUNTER_API_KEY=your-key`
-3. Restart the app
+**Apollo.** Create a key under Settings → Integrations → API. If you make a scoped key,
+allow `mixed_people/api_search`, `people/match`, `organizations/enrich` and
+`organizations/job_postings`. On the Recruiters screen, pick a company (and optionally
+where the recruiters are based, such as `India`) and press **Find recruiters**. That
+search is free, but Apollo hides the email and part of the surname. Press **Reveal email
+(1 credit)** on the people you actually want to contact; Apollo charges only when it has
+an email. Apollo's free plan has few credits, and its API may need a paid plan or an
+account made with a work email. If so, the app shows Apollo's message.
 
-On the Recruiters screen, pick a company and press **Find recruiters**. Each
-search uses one Hunter credit. **Draft email** opens your email app with a
+**Hunter.** Each search uses one Hunter credit and returns emails right away.
+
+**Draft email** opens your email app with a
 short note you can personalise. Keep cold emails one-to-one and easy to
 decline; that's polite everywhere and expected under UK and EU privacy law.
+
+## Sign-in
+
+One username and password, from `.env`. After you sign in, a cookie keeps you signed in
+for `SESSION_DAYS` (7). It's signed (HMAC-SHA256) so it can't be forged, and scripts on
+the page can't read it. **Sign out** is at the top right. After 5 wrong passwords from
+one address, sign-in from it pauses for 5 minutes. Changing the password signs out every
+browser (unless you set `SESSION_SECRET`).
+
+If you put the app on the internet, serve it over HTTPS (any free host does this) so
+the password isn't sent in the clear. The cookie is then marked secure automatically.
 
 ## Your data
 
@@ -205,6 +232,10 @@ their side. Every screen has CSV and Excel export buttons.
 | Setting             | Default            | What it does                                     |
 |---------------------|--------------------|--------------------------------------------------|
 | `DATABASE_URL`      | (required)         | Postgres connection string                       |
+| `APP_USERNAME`      | (required)         | Sign-in username                                 |
+| `APP_PASSWORD`      | (required)         | Sign-in password                                 |
+| `SESSION_SECRET`    | (derived from login) | Signs the sign-in cookie                       |
+| `SESSION_DAYS`      | 7                  | How long a sign-in lasts                         |
 | `ANTHROPIC_API_KEY` | (empty)            | Turns on Claude skill tags and resume match      |
 | `SKILLS_MODEL`      | claude-haiku-5-5   | Model for skill tags                             |
 | `MATCH_MODEL`       | claude-opus-5-5    | Model for resume match                           |
@@ -218,23 +249,27 @@ their side. Every screen has CSV and Excel export buttons.
 | `DISCOVERY_MODEL`   | claude-opus-5-5    | Model for company suggestions                    |
 | `ROLE_FILTER`       | software           | `software` keeps only software roles; `all` keeps every role |
 | `REFRESH_HOURS`     | 6                  | How often job boards are checked                 |
-| `HUNTER_API_KEY`    | (empty)            | Turns on recruiter lookup                        |
+| `APOLLO_API_KEY`    | (empty)            | Recruiter lookup and jobs for `ats: apollo` companies |
+| `APOLLO_JOBS_HOURS` | 24                 | How often Apollo job lists are re-read           |
+| `HUNTER_API_KEY`    | (empty)            | Recruiter lookup (used when Apollo isn't set)    |
 
 ## Project layout
 
 ```
-app/main.py         web server, API and schedule
+app/main.py         web server, API, sign-in and schedule
+app/auth.py         sign-in cookie and password check
 app/db.py           Postgres schema (tsvector, pgvector) and connections
 app/roles.py        sorts job titles into role and level
 app/search.py       keyword, meaning and hybrid (RRF) search
 app/discovery.py    finds new companies via Google (SerpApi) and Claude
 app/embeddings.py   local or Jina embeddings
 app/llm.py          Claude skill tags and resume match
-app/fetchers.py     Greenhouse, Lever, Ashby, SmartRecruiters, Workday and amazon.jobs readers
+app/fetchers.py     Greenhouse, Lever, Ashby, SmartRecruiters, Workday, amazon.jobs and Apollo readers
 app/refresh.py      checks every board, updates the database, tags and embeds new jobs
 app/location.py     works out the country from a job's location
 app/visa.py         visa sponsorship labelling
 app/recruiters.py   Hunter.io recruiter lookup
+app/apollo.py       Apollo.io recruiters and job postings
 app/export.py       CSV and Excel downloads
 app/static/         the five screens
 companies.yaml      the companies you watch

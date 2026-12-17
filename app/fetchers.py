@@ -223,8 +223,38 @@ def workday(client: httpx.Client, token: str, host: str = None, site: str = None
     return out
 
 
+class Skip(Exception):
+    """Raised by a fetcher that has nothing to do this time (not an error)."""
+
+
+def apollo(client: httpx.Client, token: str, domain: str = None, countries=None, want=None, **_) -> list[dict]:
+    """Job postings Apollo.io has collected for a company (needs APOLLO_API_KEY and domain:).
+    Read at most once every APOLLO_JOBS_HOURS because each page costs an Apollo credit.
+    Apollo gives no description, so these jobs are matched on title only."""
+    from . import apollo as ap
+    if not domain:
+        raise ValueError("apollo companies need domain: in companies.yaml")
+    if not ap.enabled():
+        raise Skip("no APOLLO_API_KEY")
+    if not ap.due(domain):
+        raise Skip("read recently")
+    from .location import ISO, country_of
+    wanted = {ISO.get(c.lower(), c) for c in countries or []}       # IND, IN or India all mean India
+    out = []
+    for j in ap.job_postings(domain):
+        title = j.get("title") or ""
+        if not j.get("id") or (want and not want(title)):
+            continue
+        loc = ", ".join(filter(None, [j.get("city"), j.get("state"), j.get("country")])) or None
+        if wanted and country_of(loc) not in wanted:
+            continue
+        out.append({"external_id": j["id"], "title": title, "location": loc, "url": j.get("url"),
+                    "description": None, "posted_at": j.get("posted_at"), "iso_country": None})
+    return out
+
+
 FETCHERS = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters,
-            "amazon": amazon, "workday": workday}
+            "amazon": amazon, "workday": workday, "apollo": apollo}
 
 
 def client() -> httpx.Client:

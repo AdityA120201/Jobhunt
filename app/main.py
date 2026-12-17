@@ -8,14 +8,17 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+import html  # noqa: E402
+from urllib.parse import parse_qs, quote  # noqa: E402
+
 import anthropic  # noqa: E402
 from apscheduler.schedulers.background import BackgroundScheduler  # noqa: E402
-from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import FileResponse, Response  # noqa: E402
+from fastapi import FastAPI, HTTPException, Request  # noqa: E402
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from . import db, discovery, embeddings, export, llm, recruiters, refresh, roles, search, visa  # noqa: E402
+from . import apollo, auth, db, discovery, embeddings, export, llm, recruiters, refresh, roles, search, visa  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("jobhunt")
@@ -66,6 +69,92 @@ def require_db():
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+# ---------- sign-in ----------
+PUBLIC = {"/login", "/static/styles.css"}
+
+
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    path = request.url.path
+    if path in PUBLIC or auth.user_from_cookie(request.cookies.get(auth.COOKIE)):
+        response = await call_next(request)
+        if path not in PUBLIC:
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+    if path.startswith("/api/") or path.startswith("/static/"):
+        return JSONResponse({"detail": "Please sign in."}, status_code=401)
+    target = path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse("/login" + ("" if target == "/" else f"?next={quote(target)}"), status_code=303)
+
+
+def safe_next(target: str | None) -> str:
+    """Only paths on this site, so the login can't be used to send someone elsewhere."""
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return "/"
+    return target
+
+
+def login_page(message: str = "", kind: str = "error", username: str = "", next_url: str = "/",
+               disabled: bool = False, status: int = 200) -> HTMLResponse:
+    with open(os.path.join(STATIC, "login.html"), encoding="utf-8") as f:
+        page = f.read()
+    box = f'<p class="login-{kind}" role="alert">{message}</p>' if message else ""
+    page = (page.replace("{{message}}", box).replace("{{next}}", html.escape(next_url))
+                .replace("{{username}}", html.escape(username)).replace("{{disabled}}", "disabled" if disabled else "")
+                .replace("{{autofocus_user}}", "" if username else "autofocus")
+                .replace("{{autofocus_pass}}", "autofocus" if username else ""))
+    return HTMLResponse(page, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+SETUP_MSG = ("Sign-in isn't set up yet. Add <code>APP_USERNAME</code> and <code>APP_PASSWORD</code> "
+             "to your <code>.env</code> file, then restart the app.")
+
+
+@app.get("/login")
+def login_form(request: Request, next: str | None = None, signed_out: int = 0):
+    if not auth.configured():
+        return login_page(SETUP_MSG, disabled=True)
+    if auth.user_from_cookie(request.cookies.get(auth.COOKIE)):
+        return RedirectResponse(safe_next(next), status_code=303)
+    return login_page("You're signed out." if signed_out else "", kind="info", next_url=safe_next(next))
+
+
+@app.post("/login")
+async def login_submit(request: Request):
+    form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8", "replace")).items()}
+    username, password = form.get("username", "").strip(), form.get("password", "")
+    next_url = safe_next(form.get("next"))
+    if not auth.configured():
+        return login_page(SETUP_MSG, disabled=True, status=503)
+    ip = request.client.host if request.client else "?"
+    wait = auth.locked_for(ip)
+    if wait:
+        return login_page(f"Too many wrong attempts. Try again in {max(1, round(wait / 60))} minute(s).",
+                          username=username, next_url=next_url, status=429)
+    if not auth.check_password(username, password):
+        auth.record_failure(ip)
+        log.warning("Failed sign-in for %r from %s", username, ip)
+        return login_page("That username and password don't match.", username=username,
+                          next_url=next_url, status=401)
+    auth.clear_failures(ip)
+    response = RedirectResponse(next_url, status_code=303)
+    response.set_cookie(auth.COOKIE, auth.make_cookie(username), max_age=auth.max_age(), httponly=True,
+                        samesite="lax", secure=request.url.scheme == "https", path="/")
+    return response
+
+
+@app.post("/logout")
+def logout():
+    response = RedirectResponse("/login?signed_out=1", status_code=303)
+    response.delete_cookie(auth.COOKIE, path="/")
+    return response
+
+
+@app.get("/api/me")
+def me(request: Request):
+    return {"username": auth.user_from_cookie(request.cookies.get(auth.COOKIE))}
+
+
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
@@ -75,10 +164,11 @@ def index():
 @app.get("/api/meta")
 def meta():
     features = {"embedding_model": embeddings.model_name(), "claude": llm.enabled(),
+                "recruiter_provider": recruiter_provider(), "apollo": apollo.enabled(),
                 "skills_model": llm.SKILLS_MODEL, "match_model": llm.MATCH_MODEL}
     if setup_error:
         return {**refresh.status, "setup_error": setup_error, "countries": [], "active_jobs": 0,
-                "embedded": 0, "recruiter_search": recruiters.enabled(), "visa_names": visa.VISA_NAMES,
+                "embedded": 0, "recruiter_search": bool(recruiter_provider()), "visa_names": visa.VISA_NAMES,
                 "categories": roles.CATEGORIES, "levels": roles.LEVELS, "discovering": False, **features}
     with db.connect() as c:
         countries = [r["country"] for r in c.execute(
@@ -89,7 +179,7 @@ def meta():
     return {**refresh.status, "countries": countries, "active_jobs": counts["total"], "embedded": counts["embedded"],
             "categories": roles.CATEGORIES, "levels": roles.LEVELS, "discovering": discovery.status["running"],
             "next_run": nxt.next_run_time.isoformat() if nxt and nxt.next_run_time else None,
-            "recruiter_search": recruiters.enabled(), "visa_names": visa.VISA_NAMES, **features}
+            "recruiter_search": bool(recruiter_provider()), "visa_names": visa.VISA_NAMES, **features}
 
 
 def _refresh_and_discover():
@@ -337,7 +427,7 @@ def list_recs(company=None, status=None):
         sql += " AND company=%s"; args.append(company)
     if status:
         sql += " AND status=%s"; args.append(status)
-    sql += " ORDER BY company, verified DESC, confidence DESC NULLS LAST"
+    sql += " ORDER BY company, (email IS NOT NULL) DESC, verified DESC, confidence DESC NULLS LAST, id"
     with db.connect() as c:
         return db.rows(c.execute(sql, args))
 
@@ -353,20 +443,41 @@ def companies():
     return [{"name": c["name"], "domain": c.get("domain")} for c in refresh.load_companies()]
 
 
+def recruiter_provider() -> str | None:
+    """Apollo's people search is free (emails cost a credit each, on request); Hunter is the fallback."""
+    return "apollo" if apollo.enabled() else "hunter" if recruiters.enabled() else None
+
+
 class Find(BaseModel):
     company: str
+    location: str | None = None      # Apollo only, e.g. "India" or "Bengaluru"
 
 
 @app.post("/api/recruiters/find")
 def find_recruiters(body: Find):
+    require_db()
     info = refresh.company_info(body.company)
     if not info or not info.get("domain"):
         raise HTTPException(400, f"Add a domain for {body.company} in companies.yaml first.")
+    provider = recruiter_provider()
     try:
-        added = recruiters.find(info["name"], info["domain"])
-    except RuntimeError as e:
+        if provider == "apollo":
+            added = apollo.find_recruiters(info["name"], info["domain"], (body.location or "").strip() or None)
+        else:
+            added = recruiters.find(info["name"], info["domain"])
+    except RuntimeError as e:          # ApolloError is a RuntimeError too
         raise HTTPException(400, str(e))
-    return {"added": added}
+    return {"added": added, "provider": provider}
+
+
+@app.post("/api/recruiters/{rec_id}/reveal")
+def reveal_recruiter(rec_id: int):
+    """Spend one Apollo credit to get this recruiter's work email."""
+    require_db()
+    try:
+        return apollo.reveal(rec_id)
+    except apollo.ApolloError as e:
+        raise HTTPException(400, str(e))
 
 
 class RecUpdate(BaseModel):

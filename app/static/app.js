@@ -16,6 +16,10 @@ if (localStorage.getItem("level") !== null) document.querySelector("#level").val
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (res.status === 401) {               // signed out (cookie expired or password changed)
+    location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+    throw new Error("Please sign in.");
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
   return data;
@@ -80,6 +84,7 @@ async function loadMeta() {
   $("#feedErrors").hidden = !errs.length || m.running;
   $("#feedErrors").innerHTML = errs.length ? `<strong>${errs.length} job board${errs.length > 1 ? "s" : ""} couldn’t be read.</strong> Check the board name in companies.yaml: <br>${errs.map(esc).join("<br>")}` : "";
   $("#hunterNotice").hidden = m.recruiter_search;
+  $("#recLocField").hidden = m.recruiter_provider !== "apollo";
   if (state.refreshSince && (m.running || state.wasRunning)) {
     const n = m.new_jobs || 0;
     $("#newBanner").hidden = n === 0;
@@ -400,18 +405,30 @@ function recCard(r, apps) {
   const body = app
     ? `Hi ${first},\n\nI recently applied for the ${app.title} role at ${r.company} and wanted to introduce myself.\n\n[A line or two on why you fit]\n\nWould you be open to a short call?\n\nThanks,\n[Your name]`
     : `Hi ${first},\n\nI'm interested in opportunities at ${r.company} and wanted to introduce myself.\n\n[A line or two on your background]\n\nThanks,\n[Your name]`;
-  const mailto = `mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  const initials = (r.name || r.email).split(/[ .@]/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  const label = r.name || r.email || "this recruiter";
+  const initials = label.split(/[ .@]/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+  let emailRow, mainAction;
+  if (r.email) {
+    const mailto = `mailto:${encodeURIComponent(r.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    emailRow = `<span>${esc(r.email)}</span>
+      ${r.verified ? '<span class="badge v-likely">Verified</span>' : '<span class="badge v-unclear">Not verified</span>'}`;
+    mainAction = `<a class="btn primary small" href="${mailto}">Draft email</a>`;
+  } else if (r.apollo_id && r.has_email !== false) {
+    emailRow = '<span class="muted">Email hidden</span>';
+    mainAction = `<button type="button" class="btn primary small" data-reveal="${r.id}" title="Uses 1 Apollo credit, only if Apollo has an email">Reveal email (1 credit)</button>`;
+  } else {
+    emailRow = '<span class="muted">Apollo has no email for this person</span>';
+    mainAction = "";
+  }
   return `<article class="rec-card">
     <div class="rec-top"><div class="avatar" aria-hidden="true">${esc(initials)}</div>
       <div><div class="strong">${esc(r.name || "Name not listed")}</div><div class="small muted">${esc(r.title || "Recruiting")} · ${esc(r.company)}</div></div></div>
-    <div class="rec-email"><span>${esc(r.email)}</span>
-      ${r.verified ? '<span class="badge v-likely">Verified</span>' : '<span class="badge v-unclear">Not verified</span>'}</div>
+    <div class="rec-email">${emailRow}</div>
     <p class="small muted">Source: ${esc(r.source)}${r.confidence ? ` · ${r.confidence}% confidence` : ""}</p>
     <div class="rec-actions">
-      <a class="btn primary small" href="${mailto}">Draft email</a>
+      ${mainAction}
       ${r.linkedin ? `<a class="btn small" href="${esc(safeUrl(r.linkedin.startsWith("http") ? r.linkedin : "https://" + r.linkedin))}" target="_blank" rel="noopener">Profile ↗</a>` : ""}
-      <label class="sr" for="rs-${r.id}">Outreach status for ${esc(r.name || r.email)}</label>
+      <label class="sr" for="rs-${r.id}">Outreach status for ${esc(label)}</label>
       <select id="rs-${r.id}" data-rec="${r.id}">${["Not contacted", "Emailed", "Replied"].map((s) => `<option ${s === r.status ? "selected" : ""}>${s}</option>`).join("")}</select>
     </div></article>`;
 }
@@ -426,11 +443,24 @@ $("#findBtn").onclick = async () => {
   const company = $("#recCompany").value, btn = $("#findBtn");
   btn.disabled = true; btn.textContent = "Searching…";
   try {
-    const r = await api("/api/recruiters/find", { method: "POST", body: { company } });
-    toast(r.added ? `Found ${r.added} new recruiter${r.added > 1 ? "s" : ""} at ${company}` : `No new recruiters found at ${company}`);
+    const location = $("#recLocation").value.trim() || null;
+    const r = await api("/api/recruiters/find", { method: "POST", body: { company, location } });
+    toast(r.added ? `Found ${r.added} new recruiter${r.added > 1 ? "s" : ""} at ${company}` +
+      (r.provider === "apollo" ? ". Reveal the emails you want (1 Apollo credit each)." : "")
+      : `No new recruiters found at ${company}`);
   } catch (err) { toast(err.message); }
   loadRecs();
 };
+$("#recs").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-reveal]");
+  if (!btn) return;
+  btn.disabled = true; btn.textContent = "Revealing…";
+  try {
+    const r = await api(`/api/recruiters/${btn.dataset.reveal}/reveal`, { method: "POST" });
+    toast(r.merged_into ? `${r.email} was already saved from Hunter.io` : `Email found: ${r.email}`);
+  } catch (err) { toast(err.message); }
+  loadRecs();
+});
 
 // ---------- companies / discovery ----------
 const CO_STATUS = { watching: "Watching", suggested: "Suggested", ignored: "Ignored" };
@@ -516,3 +546,5 @@ document.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => {
 
 // ---------- start ----------
 loadMeta(); loadCompanies(); refreshAppCount();
+
+api("/api/me").then((m) => { if (m.username) $("#whoami").textContent = `Signed in as ${m.username}`; }).catch(() => {});

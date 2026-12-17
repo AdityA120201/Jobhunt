@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Jobhunt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="login-page">
+<main class="login-wrap">
+  <div class="brand login-brand">
+    <span class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></span>
+    Jobhunt
+  </div>
+  <form class="panel login-card" method="post" action="/login">
+    <h1>Sign in</h1>
+    <p class="muted">Your job feed, applications and recruiters.</p>
+    {{message}}
+    <input type="hidden" name="next" value="{{next}}">
+    <label class="field">Username
+      <input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"
+             value="{{username}}" required {{autofocus_user}} {{disabled}}>
+    </label>
+    <label class="field">Password
+      <span class="pw-row">
+        <input id="password" name="password" type="password" autocomplete="current-password" required {{autofocus_pass}} {{disabled}}>
+        <button type="button" class="btn pw-toggle" id="pwToggle" aria-controls="password" aria-pressed="false" {{disabled}}>Show</button>
+      </span>
+    </label>
+    <button type="submit" class="btn primary login-submit" {{disabled}}>Sign in</button>
+  </form>
+</main>
+<script>
+  const t = document.getElementById("pwToggle"), p = document.getElementById("password");
+  t.addEventListener("click", () => {
+    const show = p.type === "password";
+    p.type = show ? "text" : "password";
+    t.textContent = show ? "Hide" : "Show";
+    t.setAttribute("aria-pressed", String(show));
+    p.focus();
+  });
+</script>
+</body>
+</html>
